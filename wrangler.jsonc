@@ -1,6 +1,11 @@
 {
-  "name": "formix-ai",
+  "name": "formix-ai-api",
   "main": "worker.js",
-  "compatibility_date": "2025-12-01"
+  "compatibility_date": "2025-12-01",
+  "kv_namespaces": [
+    {
+      "binding": "KODY_KV",
+      "id": "61d50ab5f8f64d56af26b3e496f15185"
+    }
+  ]
 }
-  
