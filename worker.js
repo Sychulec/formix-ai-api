@@ -1,14 +1,75 @@
 export default {
   async fetch(req, env) {
-    const h = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
+    const h = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' };
     if (req.method === 'OPTIONS') return new Response(null, { headers: h });
+
+    const SEKRET = 'FORMIX_SEKRET_2026_PL';
+    async function podpisz(czesc) {
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey('raw', enc.encode(SEKRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const sig = await crypto.subtle.sign('HMAC', key, enc.encode(czesc));
+      return Array.from(new Uint8Array(sig)).slice(0, 2).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+
+    if (req.method === 'GET') {
+      const urlObj = new URL(req.url);
+      if (urlObj.searchParams.get('gen') === 'FORMIXADMIN2026') {
+        const ile = Math.min(200, Math.max(1, parseInt(urlObj.searchParams.get('ile') || '20', 10)));
+        const znaki = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const lista = [];
+        for (let i = 0; i < ile; i++) {
+          let rnd = '';
+          const buf = crypto.getRandomValues(new Uint8Array(4));
+          for (let j = 0; j < 4; j++) rnd += znaki[buf[j] % znaki.length];
+          const sig = await podpisz(rnd);
+          lista.push(`FX-${rnd}-${sig}`);
+        }
+        return new Response(lista.join('\n'), { headers: { ...h, 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
+      return new Response('OK', { headers: h });
+    }
+
     if (req.method !== 'POST') return new Response('OK', { headers: h });
+
     try {
+      const body = await req.json();
+      const { imageBase64, mimeType, mode, profil, pytanie, historia, kod, deviceId } = body;
+
+      if (mode === 'verify_code') {
+        const czystyKod = String(kod || '').trim().toUpperCase();
+        const dev = String(deviceId || '').trim();
+        const m = czystyKod.match(/^FX-([A-Z0-9]{4})-([A-F0-9]{4})$/);
+        if (!m) {
+          return new Response(JSON.stringify({ ok: false, error: 'Nieprawidłowy format kodu (poprawny format: FX-XXXX-YYYY).' }), { headers: { ...h, 'Content-Type': 'application/json' } });
+        }
+        const oczekiwany = await podpisz(m[1]);
+        if (m[2] !== oczekiwany) {
+          return new Response(JSON.stringify({ ok: false, error: 'Ten kod aktywacyjny jest nieprawidłowy.' }), { headers: { ...h, 'Content-Type': 'application/json' } });
+        }
+        if (!env.KODY_KV) {
+          return new Response(JSON.stringify({ ok: false, error: 'Błąd konfiguracji bazy kodów na serwerze.' }), { headers: { ...h, 'Content-Type': 'application/json' } });
+        }
+
+        const teraz = Date.now();
+        const zapisany = await env.KODY_KV.get(czystyKod, { type: 'json' });
+        if (zapisany) {
+          if (zapisany.deviceId !== dev) {
+            return new Response(JSON.stringify({ ok: false, error: 'Ten kod został już aktywowany na innym urządzeniu.' }), { headers: { ...h, 'Content-Type': 'application/json' } });
+          }
+          if (teraz > zapisany.expiresAt) {
+            return new Response(JSON.stringify({ ok: false, error: 'Ważność tego kodu (30 dni) wygasła. Wykup nowy kod na kolejny miesiąc.' }), { headers: { ...h, 'Content-Type': 'application/json' } });
+          }
+          return new Response(JSON.stringify({ ok: true, expiresAt: zapisany.expiresAt }), { headers: { ...h, 'Content-Type': 'application/json' } });
+        }
+
+        const expiresAt = teraz + 30 * 24 * 60 * 60 * 1000;
+        await env.KODY_KV.put(czystyKod, JSON.stringify({ deviceId: dev, activatedAt: teraz, expiresAt }), { expirationTtl: 31 * 24 * 60 * 60 });
+        return new Response(JSON.stringify({ ok: true, expiresAt }), { headers: { ...h, 'Content-Type': 'application/json' } });
+      }
+
       if (!env.GEMINI_API_KEY) {
         return new Response(JSON.stringify({ ok: false, error: 'Brak klucza GEMINI_API_KEY w Cloudflare.' }), { headers: { ...h, 'Content-Type': 'application/json' } });
       }
-      const body = await req.json();
-      const { imageBase64, mimeType, mode, profil, pytanie, historia } = body;
 
       const celMap = {
         strength: 'budowa siły i masy mięśniowej',
@@ -27,7 +88,6 @@ export default {
 
       const url = 'https://' + ['generativelanguage', 'googleapis', 'com'].join('.') + '/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + env.GEMINI_API_KEY;
 
-      // TRYB 3: CZAT Z TRENEREM I DIETETYKIEM AI (TYLKO DLA PRO+)
       if (mode === 'czat') {
         if (!pytanie || !pytanie.trim()) {
           return new Response(JSON.stringify({ ok: false, error: 'Wpisz swoje pytanie do trenera AI.' }), { headers: { ...h, 'Content-Type': 'application/json' } });
@@ -60,7 +120,6 @@ ZASADY:
         return new Response(JSON.stringify({ ok: true, mode: 'czat', reply: odp.trim() }), { headers: { ...h, 'Content-Type': 'application/json' } });
       }
 
-      // TRYBY 1 i 2: ANALIZA POSTAWY ORAZ SZACOWANIE POSIŁKU ZE ZDJĘCIA
       const prompt = mode === 'sylwetka'
         ? `Jesteś doświadczonym polskim trenerem przygotowania motorycznego w aplikacji FORMIX.
 Twoim zadaniem jest wstępna ocena postawy i proporcji na podstawie zdjęcia. ${daneAnkiety}
