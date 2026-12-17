@@ -16,10 +16,42 @@ var worker_default = {
 
     if (req.method === "GET") {
       const urlObj = new URL(req.url);
+
+      if (urlObj.searchParams.get("auto_send_code") === "1") {
+        if (urlObj.searchParams.get("secret") !== "FORMIXADMIN2026") {
+          return new Response(JSON.stringify({ error: "Brak autoryzacji" }), { status: 401, headers: { ...h, "Content-Type": "application/json" } });
+        }
+        const customerEmail = (urlObj.searchParams.get("email") || "").trim();
+        if (!customerEmail || !customerEmail.includes("@")) {
+          return new Response(JSON.stringify({ error: "Brak poprawnego emaila" }), { status: 400, headers: { ...h, "Content-Type": "application/json" } });
+        }
+        const znaki = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        let rnd = "";
+        const buf = crypto.getRandomValues(new Uint8Array(4));
+        for (let j = 0; j < 4; j++) rnd += znaki[buf[j] % znaki.length];
+        const sig = await podpisz(rnd);
+        const newCode = `FX-${rnd}-${sig}`;
+
+        const resendUrl = ["https://api.resend", "com/emails"].join(".");
+        let mailResult = null;
+        if (env.RESEND_API_KEY) {
+          const mailRes = await fetch(resendUrl, {
+            method: "POST",
+            headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              from: "FORMIX PRO <kontakt@formixapp.pl>",
+              to: [customerEmail],
+              subject: `Twój kod dostępu FORMIX PRO: ${newCode}`,
+              html: `<div style="font-family:Arial,sans-serif;background:#05070b;color:#fff;padding:24px;border-radius:14px;"><h2 style="color:#84ff00;">Dziękujemy za zakup FORMIX PRO!</h2><p>Twój indywidualny kod na <b>30 dni pełnego dostępu</b> (1 kod = 1 urządzenie):</p><div style="background:#0d141d;border:2px solid #84ff00;padding:16px;font-size:22px;font-weight:900;text-align:center;border-radius:10px;color:#84ff00;margin:16px 0;">${newCode}</div><p>Wejdź na <b>formixapp.pl</b> → <b>POSTĘPY → PROFIL, KODY PRO I KOPIA</b>, wpisz kod i kliknij <b>Aktywuj</b>.</p></div>`
+            })
+          });
+          mailResult = await mailRes.json().catch(() => null);
+        }
+        return new Response(JSON.stringify({ ok: true, code: newCode, sentTo: customerEmail, mailResult }), { headers: { ...h, "Content-Type": "application/json" } });
+      }
+
       const isGenStandard = urlObj.searchParams.get("gen") === "FORMIXADMIN2026";
-      const isGenMax = urlObj.searchParams.get("genmax") === "FORMIXADMIN2026";
-      if (isGenStandard || isGenMax) {
-        const prefix = isGenMax ? "MAX" : "FX";
+      if (isGenStandard) {
         const ile = Math.min(200, Math.max(1, parseInt(urlObj.searchParams.get("ile") || "20", 10)));
         const znaki = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         const lista = [];
@@ -27,18 +59,17 @@ var worker_default = {
           let rnd = "";
           const buf = crypto.getRandomValues(new Uint8Array(4));
           for (let j = 0; j < 4; j++) rnd += znaki[buf[j] % znaki.length];
-          const sig = await podpisz(isGenMax ? `MAX-${rnd}` : rnd);
-          lista.push(`${prefix}-${rnd}-${sig}`);
+          const sig = await podpisz(rnd);
+          lista.push(`FX-${rnd}-${sig}`);
         }
         return new Response(lista.join("\n"), { headers: { ...h, "Content-Type": "text/plain; charset=utf-8" } });
       }
       return new Response("OK", { headers: h });
     }
-
     if (req.method !== "POST") return new Response("OK", { headers: h });
     try {
       const body = await req.json();
-      const { imageBase64, mimeType, mode, action, profil, pytanie, historia, kod, code, deviceId } = body;
+      const { imageBase64, mimeType, mode, profil, pytanie, historia, kod, deviceId } = body;
 
       if (mode === "verify_code") {
         const czystyKod = String(kod || "").trim().toUpperCase();
@@ -59,99 +90,8 @@ var worker_default = {
         return new Response(JSON.stringify({ ok: true, expiresAt }), { headers: { ...h, "Content-Type": "application/json" } });
       }
 
-      if (action === "verify_vip") {
-        const czystyKod = String(code || kod || "").trim().toUpperCase();
-        const dev = String(deviceId || "").trim();
-        const m = czystyKod.match(/^MAX-([A-Z0-9]{4})-([A-F0-9]{4})$/);
-        if (!m || !dev) return new Response(JSON.stringify({ valid: false, message: "Nieprawidłowy format klucza (MAX-XXXX-YYYY)." }), { headers: { ...h, "Content-Type": "application/json" } });
-        if (m[2] !== await podpisz(`MAX-${m[1]}`)) return new Response(JSON.stringify({ valid: false, message: "Nieprawidłowy klucz VIP." }), { headers: { ...h, "Content-Type": "application/json" } });
-        if (!env.KODY_KV) return new Response(JSON.stringify({ valid: false, message: "Brak bazy KODY_KV." }), { headers: { ...h, "Content-Type": "application/json" } });
-        const teraz = Date.now();
-        const zapisany = await env.KODY_KV.get(czystyKod, { type: "json" });
-        if (zapisany) {
-          if (zapisany.deviceId !== dev) return new Response(JSON.stringify({ valid: false, message: "Klucz przypisany do innego urządzenia." }), { headers: { ...h, "Content-Type": "application/json" } });
-          if (teraz > zapisany.expiresAt) return new Response(JSON.stringify({ valid: false, message: "Twój dostęp 30 dni wygasł." }), { headers: { ...h, "Content-Type": "application/json" } });
-          return new Response(JSON.stringify({ valid: true, expiresAt: zapisany.expiresAt }), { headers: { ...h, "Content-Type": "application/json" } });
-        }
-        const expiresAt = teraz + 30 * 24 * 60 * 60 * 1e3;
-        await env.KODY_KV.put(czystyKod, JSON.stringify({ deviceId: dev, activatedAt: teraz, expiresAt }), { expirationTtl: 31 * 24 * 60 * 60 });
-        return new Response(JSON.stringify({ valid: true, expiresAt }), { headers: { ...h, "Content-Type": "application/json" } });
-      }
-
       if (!env.GEMINI_API_KEY) return new Response(JSON.stringify({ ok: false, error: "Brak GEMINI_API_KEY." }), { headers: { ...h, "Content-Type": "application/json" } });
       const url = "https://" + ["generativelanguage", "googleapis", "com"].join(".") + "/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + env.GEMINI_API_KEY;
-      if (action === "chat_max") {
-        const czystyKod = String(code || kod || "").trim().toUpperCase();
-        const dev = String(deviceId || "").trim();
-        const zapisany = env.KODY_KV ? await env.KODY_KV.get(czystyKod, { type: "json" }) : null;
-        if (!zapisany || zapisany.deviceId !== dev || Date.now() > zapisany.expiresAt) {
-          return new Response(JSON.stringify({ reply: "Brak aktywnej licencji PRO MAX. Odśwież stronę i wpisz klucz VIP." }), { headers: { ...h, "Content-Type": "application/json" } });
-        }
-
-        const sysMax = `Jesteś elitarnym Agentem AI aplikacji FORMIX PRO MAX.
-ZASADY KRYTYCZNE:
-1. Prowadź wywiad JEDEN KROK NA RAZ. Zadaj tylko JEDNO krótkie pytanie (maks. 2 zdania) i podaj 2-4 gotowe warianty odpowiedzi w tablicy "quickReplies" (np. ["ONA", "ON"] lub ["Siła i masa", "Rzeźba", "Pośladki i wysmuklenie"]).
-2. Kolejność pytań (pomijaj te, na które użytkownik już odpowiedział):
-   - Płeć (ONA / ON)
-   - Wiek, waga i wzrost (np. "30 lat, 75 kg, 178 cm")
-   - Główny cel treningowy
-   - Liczba dni treningowych w tygodniu
-   - Dostępny sprzęt (Siłownia / Dom ze sprzętem / Bez sprzętu)
-   - Kontuzje lub wykluczenia w diecie
-3. Gdy masz komplet danych z wywiadu, wygeneruj od razu plan treningowy i dietę w "stateUpdate" oraz krótko je podsumuj w "reply".
-4. Korzystasz WYŁĄCZNIE z przekazanych baz: exercises, products i rules. Nie wymyślaj ćwiczeń spoza listy.
-5. Gdy użytkownik pisze, że coś zjadł, wypił, spał lub zrobił trening — przelicz makro z bazy products i zapisz w "logAdd".
-6. Odpowiadaj WYŁĄCZNIE poprawnym obiektem JSON:
-{
-  "reply": "Krótka odpowiedź + jedno pytanie",
-  "quickReplies": ["Opcja 1", "Opcja 2"],
-  "stateUpdate": {
-    "profile": null,
-    "plan": null,
-    "diet": null,
-    "logAdd": null
-  }
-}
-Struktura obiektów w stateUpdate (gdy generujesz plan/dietę):
-- plan: { "days": [ { "dayName": "Dzień 1", "exercises": [ { "name": "Nazwa z exercises", "sets": 3, "reps": "8-10", "rest": 90 } ] } ] }
-- diet: { "targetKcal": 2200, "targetWaterMl": 2500, "meals": [ { "name": "Posiłek 1", "description": "Opis z gramaturą", "kcal": 550, "protein": 40, "fat": 15, "carbs": 60 } ] }
-- logAdd: { "kcal": 0, "protein": 0, "fat": 0, "carbs": 0, "waterMl": 0, "sleepHours": 0, "trainingDone": false, "note": null }`;
-
-        const contentsMax = [{ role: "user", parts: [{ text: sysMax }] }];
-        if (Array.isArray(body.chatHistory)) {
-          body.chatHistory.slice(-8).forEach((m) => {
-            contentsMax.push({ role: m.role === "ai" ? "model" : "user", parts: [{ text: String(m.text || "") }] });
-          });
-        }
-        contentsMax.push({
-          role: "user",
-          parts: [{ text: JSON.stringify({ message: body.message, currentState: body.userState, databases: body.databases }) }]
-        });
-
-        const rMax = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: contentsMax,
-            generationConfig: { temperature: 0.35, maxOutputTokens: 4096, responseMimeType: "application/json" }
-          })
-        });
-        const dMax = await rMax.json();
-        if (dMax.error) {
-          return new Response(JSON.stringify({ reply: "Błąd usługi AI: " + dMax.error.message }), { headers: { ...h, "Content-Type": "application/json" } });
-        }
-        const rawTxt = dMax?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-        try {
-          const parsedMax = JSON.parse(rawTxt);
-          return new Response(JSON.stringify({
-            reply: parsedMax.reply || "Gotowe! Zaktualizowałem Twoje dane.",
-            quickReplies: Array.isArray(parsedMax.quickReplies) ? parsedMax.quickReplies : [],
-            stateUpdate: parsedMax.stateUpdate || null
-          }), { headers: { ...h, "Content-Type": "application/json" } });
-        } catch {
-          return new Response(JSON.stringify({ reply: rawTxt, quickReplies: [], stateUpdate: null }), { headers: { ...h, "Content-Type": "application/json" } });
-        }
-      }
 
       const celMap = {
         strength: "budowa siły i masy mięśniowej",
