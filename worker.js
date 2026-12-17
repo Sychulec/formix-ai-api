@@ -14,6 +14,34 @@ var worker_default = {
     }
     __name(podpisz, "podpisz");
 
+    async function sendCodeEmail(customerEmail) {
+      const znaki = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let rnd = "";
+      const buf = crypto.getRandomValues(new Uint8Array(4));
+      for (let j = 0; j < 4; j++) rnd += znaki[buf[j] % znaki.length];
+      const sig = await podpisz(rnd);
+      const newCode = `FX-${rnd}-${sig}`;
+
+      const resendUrl = ["https://api.resend", "com/emails"].join(".");
+      let mailResult = null;
+      if (env.RESEND_API_KEY) {
+        const mailRes = await fetch(resendUrl, {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from: "FORMIX PRO <kontakt@formixapp.pl>",
+            to: [customerEmail],
+            subject: `Twój kod dostępu FORMIX PRO: ${newCode}`,
+            text: `Dziękujemy za zakup FORMIX PRO! Twój indywidualny kod aktywacyjny na 30 dni (1 urządzenie): ${newCode}. Jak aktywować: 1) Wejdź na formixapp.pl 2) Kliknij POSTĘPY na dolnym pasku 3) Wejdź w USTAWIENIA (Profil, kody PRO i kopia) 4) Wpisz kod i kliknij Aktywuj.`,
+            html: `<div style="font-family:Arial,sans-serif;background:#05070b;color:#fff;padding:24px;border-radius:14px;"><h2 style="color:#84ff00;margin-top:0;">Dziękujemy za zakup FORMIX PRO!</h2><p>Twój indywidualny kod na <b>30 dni pełnego dostępu</b> (1 kod = 1 urządzenie):</p><div style="background:#0d141d;border:2px solid #84ff00;padding:16px;font-size:22px;font-weight:900;letter-spacing:2px;text-align:center;border-radius:10px;color:#84ff00;margin:16px 0;">${newCode}</div><p><b>Jak aktywować dostęp w 10 sekund:</b></p><ol style="line-height:1.6;"><li>Wejdź na <a href="https://formixapp.pl" style="color:#84ff00;">https://formixapp.pl</a></li><li>Kliknij <b>POSTĘPY</b> w dolnym menu</li><li>Wejdź w <b>USTAWIENIA</b> (sekcja: <i>Profil, kody PRO i kopia</i>)</li><li>Wpisz powyższy kod i kliknij <b>Aktywuj</b></li></ol></div>`
+          })
+        });
+        mailResult = await mailRes.json().catch(() => null);
+      }
+      return { newCode, mailResult };
+    }
+    __name(sendCodeEmail, "sendCodeEmail");
+
     if (req.method === "GET") {
       const urlObj = new URL(req.url);
 
@@ -21,32 +49,11 @@ var worker_default = {
         if (urlObj.searchParams.get("secret") !== "FORMIXADMIN2026") {
           return new Response(JSON.stringify({ error: "Brak autoryzacji" }), { status: 401, headers: { ...h, "Content-Type": "application/json" } });
         }
-        const customerEmail = (urlObj.searchParams.get("email") || "").trim();
+        const customerEmail = (urlObj.searchParams.get("email") || "").trim().toLowerCase();
         if (!customerEmail || !customerEmail.includes("@")) {
           return new Response(JSON.stringify({ error: "Brak poprawnego emaila" }), { status: 400, headers: { ...h, "Content-Type": "application/json" } });
         }
-        const znaki = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        let rnd = "";
-        const buf = crypto.getRandomValues(new Uint8Array(4));
-        for (let j = 0; j < 4; j++) rnd += znaki[buf[j] % znaki.length];
-        const sig = await podpisz(rnd);
-        const newCode = `FX-${rnd}-${sig}`;
-
-        const resendUrl = ["https://api.resend", "com/emails"].join(".");
-        let mailResult = null;
-        if (env.RESEND_API_KEY) {
-          const mailRes = await fetch(resendUrl, {
-            method: "POST",
-            headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              from: "FORMIX PRO <kontakt@formixapp.pl>",
-              to: [customerEmail],
-              subject: `Twój kod dostępu FORMIX PRO: ${newCode}`,
-              html: `<div style="font-family:Arial,sans-serif;background:#05070b;color:#fff;padding:24px;border-radius:14px;"><h2 style="color:#84ff00;">Dziękujemy za zakup FORMIX PRO!</h2><p>Twój indywidualny kod na <b>30 dni pełnego dostępu</b> (1 kod = 1 urządzenie):</p><div style="background:#0d141d;border:2px solid #84ff00;padding:16px;font-size:22px;font-weight:900;text-align:center;border-radius:10px;color:#84ff00;margin:16px 0;">${newCode}</div><p>Wejdź na <b>formixapp.pl</b> → <b>POSTĘPY → PROFIL, KODY PRO I KOPIA</b>, wpisz kod i kliknij <b>Aktywuj</b>.</p></div>`
-            })
-          });
-          mailResult = await mailRes.json().catch(() => null);
-        }
+        const { newCode, mailResult } = await sendCodeEmail(customerEmail);
         return new Response(JSON.stringify({ ok: true, code: newCode, sentTo: customerEmail, mailResult }), { headers: { ...h, "Content-Type": "application/json" } });
       }
 
@@ -67,6 +74,24 @@ var worker_default = {
       return new Response("OK", { headers: h });
     }
     if (req.method !== "POST") return new Response("OK", { headers: h });
+
+    const urlPost = new URL(req.url);
+    if (urlPost.searchParams.get("stripe_webhook") === "1") {
+      try {
+        const event = await req.json();
+        if (event.type === "checkout.session.completed") {
+          const session = event.data?.object || {};
+          const customerEmail = (session.customer_details?.email || session.customer_email || "").trim().toLowerCase();
+          if (customerEmail && customerEmail.includes("@")) {
+            await sendCodeEmail(customerEmail);
+          }
+        }
+        return new Response(JSON.stringify({ received: true }), { headers: { ...h, "Content-Type": "application/json" } });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: "Webhook error" }), { status: 400, headers: { ...h, "Content-Type": "application/json" } });
+      }
+    }
+
     try {
       const body = await req.json();
       const { imageBase64, mimeType, mode, profil, pytanie, historia, kod, deviceId } = body;
