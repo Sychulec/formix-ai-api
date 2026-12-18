@@ -64,12 +64,54 @@ var worker_default = {
         }
         return new Response(lista.join("\n"), { headers: { ...h, "Content-Type": "text/plain; charset=utf-8" } });
       }
+            if (urlObj.searchParams.get("stats") === "FORMIXADMIN2026" && env.KODY_KV) {
+        const dane = (await env.KODY_KV.get("ANALYTICS_SUMMARY", { type: "json" })) || {
+          totalUsers: 0, returningUsers: 0, trialsStarted: 0, countries: {}, daily: {}
+        };
+        return new Response(JSON.stringify({ ok: true, stats: dane }), { headers: { ...h, "Content-Type": "application/json" } });
+      }
+
       return new Response("OK", { headers: h });
     }
     if (req.method !== "POST") return new Response("OK", { headers: h });
     try {
       const body = await req.json();
       const { imageBase64, mimeType, mode, profil, pytanie, historia, kod, deviceId } = body;
+      if (mode === "ping" && env.KODY_KV) {
+        const dev = String(deviceId || "").trim();
+        if (!dev) return new Response(JSON.stringify({ ok: true }), { headers: { ...h, "Content-Type": "application/json" } });
+        const dzis = new Date().toISOString().slice(0, 10);
+        const kraj = req.cf?.country || "PL";
+        const userKey = "USR_" + dev;
+        let u = await env.KODY_KV.get(userKey, { type: "json" });
+        const sum = (await env.KODY_KV.get("ANALYTICS_SUMMARY", { type: "json" })) || {
+          totalUsers: 0, returningUsers: 0, trialsStarted: 0, countries: {}, daily: {}
+        };
+        if (!sum.daily[dzis]) sum.daily[dzis] = { newUsers: 0, activeUsers: 0, trials: 0 };
+
+        if (!u) {
+          u = { firstSeen: dzis, lastSeen: dzis, daysCount: 1, trialCounted: false, country: kraj };
+          sum.totalUsers += 1;
+          sum.daily[dzis].newUsers += 1;
+          sum.daily[dzis].activeUsers += 1;
+          sum.countries[kraj] = (sum.countries[kraj] || 0) + 1;
+        } else if (u.lastSeen !== dzis) {
+          u.lastSeen = dzis;
+          u.daysCount = (u.daysCount || 1) + 1;
+          sum.daily[dzis].activeUsers += 1;
+          if (u.daysCount === 2) sum.returningUsers += 1;
+        }
+
+        if (body.hasTrial && !u.trialCounted) {
+          u.trialCounted = true;
+          sum.trialsStarted += 1;
+          sum.daily[dzis].trials += 1;
+        }
+
+        await env.KODY_KV.put(userKey, JSON.stringify(u));
+        await env.KODY_KV.put("ANALYTICS_SUMMARY", JSON.stringify(sum));
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...h, "Content-Type": "application/json" } });
+      }
 
       if (mode === "verify_code") {
         const czystyKod = String(kod || "").trim().toUpperCase();
