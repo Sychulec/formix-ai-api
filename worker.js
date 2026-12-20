@@ -181,8 +181,61 @@ ZASADY:
 1. Jeśli na którymś ze zdjęć nie widać wyraźnie całej stojącej sylwetki (np. sama twarz na pierwszym planie, ujęcie na siedząco lub ciemność), zwróć:
 {"odrzucone":true,"powod":"Jedno ze zdjęć (np. selfie samej twarzy) nie pokazuje całej stojącej postury. Zrób 3 wyraźne zdjęcia od stóp do głów: Przód, Bok i Tył."}
 2. Jeśli wszystkie 3 ujęcia są poprawne, oceń postawę i proporcje (bez diagnoz medycznych i bez obietnic efektów) oraz wskaż konkretne poprawki w ćwiczeniach i makroskładnikach (B/T/W). Zwróć WYŁĄCZNIE czysty JSON:
-{
-  "odrzucone": false,
+        const btnApply = document.getElementById('btn-apply-cycle');
+        if (btnApply) {
+          btnApply.addEventListener('click', () => {
+            try {
+              const neon = JSON.parse(localStorage.getItem('fx_neon') || '{}');
+              if (json.data.noweMakro) {
+                neon.k = json.data.noweMakro.kcal || neon.k;
+                neon.b = json.data.noweMakro.b || neon.b;
+                neon.t = json.data.noweMakro.t || neon.t;
+                neon.w = json.data.noweMakro.w || neon.w;
+              }
+              if (Array.isArray(json.data.noweCwiczenia) && Array.isArray(neon.plan) && neon.plan[0]) {
+                json.data.noweCwiczenia.forEach((cw) => {
+                  neon.plan[0].ex.push({ n: cw.nazwa, s: cw.serie || 3, r: cw.powt || '10-12' });
+                });
+              }
+              localStorage.setItem('fx_neon', JSON.stringify(neon));
+              localStorage.setItem('formix_cykl_start_v1', String(Date.now()));
+              if (typeof window.drw === 'function') window.drw();
+              btnApply.disabled = true;
+              btnApply.textContent = '✓ ZAPISANO NOWY CYKL 28 DNI';
+              const msgEl = document.getElementById('apply-cycle-msg');
+              if (msgEl) {
+                msgEl.style.display = 'block';
+                msgEl.textContent = 'Makro, nowe ćwiczenia oraz licznik Dzień 1/28 zostały zaktualizowane!';
+              }
+            } catch (err) {}
+          });
+        }
+
+              if (json.data.noweMakro) {
+                neon.k = json.data.noweMakro.kcal || neon.k;
+                neon.b = json.data.noweMakro.b || neon.b;
+                neon.t = json.data.noweMakro.t || neon.t;
+                neon.w = json.data.noweMakro.w || neon.w;
+              }
+              if (Array.isArray(json.data.noweCwiczenia) && Array.isArray(neon.plan) && neon.plan[0]) {
+                json.data.noweCwiczenia.forEach((cw) => {
+                  neon.plan[0].ex.push({ n: cw.nazwa, s: cw.serie || 3, r: cw.powt || '10-12' });
+                });
+              }
+              localStorage.setItem('fx_neon', JSON.stringify(neon));
+              localStorage.setItem('formix_cykl_start_v1', String(Date.now()));
+              if (typeof window.drw === 'function') window.drw();
+              btnApply.disabled = true;
+              btnApply.textContent = '✓ ZAPISANO NOWY CYKL 28 DNI';
+              const msgEl = document.getElementById('apply-cycle-msg');
+              if (msgEl) {
+                msgEl.style.display = 'block';
+                msgEl.textContent = 'Makro, nowe ćwiczenia oraz licznik Dzień 1/28 zostały zaktualizowane!';
+              }
+            } catch (err) {}
+          });
+        }
+false,
   "ocenaPostury": "2-3 zdania podsumowujące postawę z przodu, boku i tyłu",
   "poprawkiCwiczenia": ["konkretna zmiana w planie 1", "konkretna zmiana w planie 2"],
   "korektaMakro": "Konkretna wskazówka co zmienić w kaloriach, białku, węglowodanach i tłuszczach na kolejne 28 dni"
