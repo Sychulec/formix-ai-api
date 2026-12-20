@@ -64,7 +64,8 @@ var worker_default = {
         }
         return new Response(lista.join("\n"), { headers: { ...h, "Content-Type": "text/plain; charset=utf-8" } });
       }
-            if (urlObj.searchParams.get("stats") === "FORMIXADMIN2026" && env.KODY_KV) {
+
+      if (urlObj.searchParams.get("stats") === "FORMIXADMIN2026" && env.KODY_KV) {
         const dane = (await env.KODY_KV.get("ANALYTICS_SUMMARY", { type: "json" })) || {
           totalUsers: 0, returningUsers: 0, trialsStarted: 0, countries: {}, daily: {}
         };
@@ -73,10 +74,12 @@ var worker_default = {
 
       return new Response("OK", { headers: h });
     }
+
     if (req.method !== "POST") return new Response("OK", { headers: h });
     try {
       const body = await req.json();
-            const { imageBase64, mimeType, images, mode, profil, pytanie, historia, kod, deviceId } = body;
+      const { imageBase64, mimeType, images, mode, profil, pytanie, historia, kod, deviceId } = body;
+
       if (mode === "ping" && env.KODY_KV) {
         const dev = String(deviceId || "").trim();
         if (!dev) return new Response(JSON.stringify({ ok: true }), { headers: { ...h, "Content-Type": "application/json" } });
@@ -112,7 +115,6 @@ var worker_default = {
         await env.KODY_KV.put("ANALYTICS_SUMMARY", JSON.stringify(sum));
         return new Response(JSON.stringify({ ok: true }), { headers: { ...h, "Content-Type": "application/json" } });
       }
-
       if (mode === "verify_code") {
         const czystyKod = String(kod || "").trim().toUpperCase();
         const dev = String(deviceId || "").trim();
@@ -141,8 +143,9 @@ var worker_default = {
         glutes: "wzmocnienie pośladków, brzucha i poprawa proporcji"
       };
       const celPl = profil && profil.cel ? celMap[profil.cel] || profil.cel : "poprawa sprawności i sylwetki";
+      const plecPl = profil && profil.plec ? (profil.plec === "female" ? "kobieta" : (profil.plec === "male" ? "mężczyzna" : profil.plec)) : "niepodana";
       const wywiadProTxt = profil && profil.wywiadPro ? ` | Wywiad PRO: Kontuzje/ograniczenia: ${profil.wywiadPro.kontuzje || "brak"}, Tryb pracy/kroki: ${profil.wywiadPro.praca || "brak"}, Czas treningu: ${profil.wywiadPro.czas || "60 min"}, Liczba posiłków: ${profil.wywiadPro.posilki || "4"}, Wykluczenia w diecie: ${profil.wywiadPro.wykluczenia || "brak"}, Typowy dzień jedzenia: ${profil.wywiadPro.jadlospis || "brak"}.` : "";
-      const daneAnkiety = profil ? `Wiek: ${profil.wiek || "?"} lat, Wzrost: ${profil.wzrost || "?"} cm, Waga: ${profil.waga || "?"} kg, Cel: ${celPl}${profil.kcal ? ", Zapotrzebowanie: " + profil.kcal + " kcal" : ""}.${wywiadProTxt}` : "Brak wypełnionej ankiety.";
+      const daneAnkiety = profil ? `Płeć: ${plecPl}, Wiek: ${profil.wiek || "?"} lat, Wzrost: ${profil.wzrost || "?"} cm, Waga: ${profil.waga || "?"} kg, Cel: ${celPl}${profil.kcal ? ", Zapotrzebowanie: " + profil.kcal + " kcal" : ""}.${wywiadProTxt}` : "Brak wypełnionej ankiety.";
 
       if (mode === "czat") {
         if (!pytanie || !pytanie.trim()) return new Response(JSON.stringify({ ok: false, error: "Wpisz swoje pytanie do trenera AI." }), { headers: { ...h, "Content-Type": "application/json" } });
@@ -165,7 +168,7 @@ var worker_default = {
         return new Response(JSON.stringify({ ok: true, mode: "czat", reply: odp.trim() }), { headers: { ...h, "Content-Type": "application/json" } });
       }
 
-            if (mode === "sylwetka") {
+      if (mode === "sylwetka") {
         const listaZdjec = Array.isArray(images) && images.length > 0
           ? images
           : (imageBase64 ? [{ mimeType: mimeType || "image/jpeg", data: imageBase64 }] : []);
@@ -174,71 +177,27 @@ var worker_default = {
           return new Response(JSON.stringify({ ok: false, rejected: true, error: "Dodaj wszystkie 3 zdjęcia całej postury: Przód, Bok oraz Tył." }), { headers: { ...h, "Content-Type": "application/json" } });
         }
 
-        const promptPostura = `Jesteś polskim trenerem przygotowania motorycznego i dietetykiem FORMIX. Analizujesz 3 zdjęcia całej sylwetki użytkownika (kolejno: 1. PRZÓD, 2. BOK, 3. TYŁ) po okresie treningowym.
-Kontekst użytkownika: ${daneAnkiety}
+        const waga = Number(profil?.waga) || 75;
+        const kcalBazowe = Number(profil?.kcal) || 2400;
+
+        const promptPostura = `Jesteś profesjonalnym trenerem przygotowania motorycznego FORMIX. Analizujesz 3 zdjęcia całej sylwetki użytkownika (kolejno: 1. PRZÓD, 2. BOK, 3. TYŁ).
+Dane z ankiety: ${daneAnkiety}
 
 ZASADY:
-1. Jeśli na którymś ze zdjęć nie widać wyraźnie całej stojącej sylwetki (np. sama twarz na pierwszym planie, ujęcie na siedząco lub ciemność), zwróć:
-{"odrzucone":true,"powod":"Jedno ze zdjęć (np. selfie samej twarzy) nie pokazuje całej stojącej postury. Zrób 3 wyraźne zdjęcia od stóp do głów: Przód, Bok i Tył."}
-2. Jeśli wszystkie 3 ujęcia są poprawne, oceń postawę i proporcje (bez diagnoz medycznych i bez obietnic efektów) oraz wskaż konkretne poprawki w ćwiczeniach i makroskładnikach (B/T/W). Zwróć WYŁĄCZNIE czysty JSON:
-        const btnApply = document.getElementById('btn-apply-cycle');
-        if (btnApply) {
-          btnApply.addEventListener('click', () => {
-            try {
-              const neon = JSON.parse(localStorage.getItem('fx_neon') || '{}');
-              if (json.data.noweMakro) {
-                neon.k = json.data.noweMakro.kcal || neon.k;
-                neon.b = json.data.noweMakro.b || neon.b;
-                neon.t = json.data.noweMakro.t || neon.t;
-                neon.w = json.data.noweMakro.w || neon.w;
-              }
-              if (Array.isArray(json.data.noweCwiczenia) && Array.isArray(neon.plan) && neon.plan[0]) {
-                json.data.noweCwiczenia.forEach((cw) => {
-                  neon.plan[0].ex.push({ n: cw.nazwa, s: cw.serie || 3, r: cw.powt || '10-12' });
-                });
-              }
-              localStorage.setItem('fx_neon', JSON.stringify(neon));
-              localStorage.setItem('formix_cykl_start_v1', String(Date.now()));
-              if (typeof window.drw === 'function') window.drw();
-              btnApply.disabled = true;
-              btnApply.textContent = '✓ ZAPISANO NOWY CYKL 28 DNI';
-              const msgEl = document.getElementById('apply-cycle-msg');
-              if (msgEl) {
-                msgEl.style.display = 'block';
-                msgEl.textContent = 'Makro, nowe ćwiczenia oraz licznik Dzień 1/28 zostały zaktualizowane!';
-              }
-            } catch (err) {}
-          });
-        }
-
-              if (json.data.noweMakro) {
-                neon.k = json.data.noweMakro.kcal || neon.k;
-                neon.b = json.data.noweMakro.b || neon.b;
-                neon.t = json.data.noweMakro.t || neon.t;
-                neon.w = json.data.noweMakro.w || neon.w;
-              }
-              if (Array.isArray(json.data.noweCwiczenia) && Array.isArray(neon.plan) && neon.plan[0]) {
-                json.data.noweCwiczenia.forEach((cw) => {
-                  neon.plan[0].ex.push({ n: cw.nazwa, s: cw.serie || 3, r: cw.powt || '10-12' });
-                });
-              }
-              localStorage.setItem('fx_neon', JSON.stringify(neon));
-              localStorage.setItem('formix_cykl_start_v1', String(Date.now()));
-              if (typeof window.drw === 'function') window.drw();
-              btnApply.disabled = true;
-              btnApply.textContent = '✓ ZAPISANO NOWY CYKL 28 DNI';
-              const msgEl = document.getElementById('apply-cycle-msg');
-              if (msgEl) {
-                msgEl.style.display = 'block';
-                msgEl.textContent = 'Makro, nowe ćwiczenia oraz licznik Dzień 1/28 zostały zaktualizowane!';
-              }
-            } catch (err) {}
-          });
-        }
-false,
-  "ocenaPostury": "2-3 zdania podsumowujące postawę z przodu, boku i tyłu",
-  "poprawkiCwiczenia": ["konkretna zmiana w planie 1", "konkretna zmiana w planie 2"],
-  "korektaMakro": "Konkretna wskazówka co zmienić w kaloriach, białku, węglowodanach i tłuszczach na kolejne 28 dni"
+1. Jeśli na którymś ze zdjęć nie widać wyraźnie całej stojącej sylwetki od stóp do głów (np. sama twarz, ujęcie na siedząco lub ciemność), zwróć:
+{"odrzucone":true,"powod":"Jedno ze zdjęć nie pokazuje całej stojącej postury. Dodaj 3 wyraźne zdjęcia od stóp do głów: Przód, Bok i Tył."}
+2. Rozpoznaj płeć (kobieta lub mężczyzna — na podstawie ankiety i sylwetki) oraz wybierz JEDEN najbardziej adekwatny kierunek na kolejne 28 dni: "redukcja", "rekompozycja" lub "masa".
+3. Dobierz dokładnie 2 konkretne ćwiczenia korekcyjne dopasowane do płci i postawy. Zwróć WYŁĄCZNIE czysty JSON:
+{
+  "odrzucone": false,
+  "rozpoznanaPlec": "kobieta lub mężczyzna",
+  "kierunek": "redukcja | rekompozycja | masa",
+  "ocenaPostury": "Konkretna, merytoryczna ocena postury z przodu, boku i tyłu w 2-3 zdaniach",
+  "poprawkiCwiczenia": ["Konkretne zalecenie 1", "Konkretne zalecenie 2"],
+  "noweCwiczenia": [
+    { "nazwa": "Nazwa pierwszego ćwiczenia korekcyjnego", "serie": 3, "powt": "10-12" },
+    { "nazwa": "Nazwa drugiego ćwiczenia korekcyjnego", "serie": 3, "powt": "12-15" }
+  ]
 }`;
 
         const parts = [{ text: promptPostura }];
@@ -254,12 +213,30 @@ false,
         const r = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.25, responseMimeType: "application/json" } })
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { temperature: 0.0, responseMimeType: "application/json" }
+          })
         });
         const d = await r.json();
         if (d.error) return new Response(JSON.stringify({ ok: false, error: "Błąd usługi AI: " + d.error.message }), { headers: { ...h, "Content-Type": "application/json" } });
         const parsed = JSON.parse(d?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
         if (parsed.odrzucone) return new Response(JSON.stringify({ ok: false, rejected: true, error: parsed.powod }), { headers: { ...h, "Content-Type": "application/json" } });
+
+        const kier = (parsed.kierunek || "rekompozycja").toLowerCase();
+        const deltaKcal = kier.includes("reduk") ? -250 : (kier.includes("mas") ? 200 : 0);
+        const doceloweKcal = Math.max(1400, Math.round(kcalBazowe + deltaKcal));
+        const b = Math.round(waga * 2.0);
+        const t = Math.round(waga * 0.85);
+        const w = Math.max(80, Math.round((doceloweKcal - (b * 4 + t * 9)) / 4));
+        const wodaMl = Math.round((waga * 35) / 100) * 100;
+        const wodaLitry = (wodaMl / 1000).toFixed(1).replace('.', ',');
+
+        parsed.noweMakro = { kcal: doceloweKcal, b, t, w };
+        parsed.nowaWodaMl = wodaMl;
+        parsed.korektaMakro = `Kierunek: ${kier.toUpperCase()}. Docelowy bilans na kolejne 28 dni: ${doceloweKcal} kcal • Białko: ${b} g (2,0 g/kg) • Tłuszcze: ${t} g (0,85 g/kg) • Węglowodany: ${w} g.`;
+        parsed.korektaWoda = `Cel dzienny: ${wodaLitry} l wody (${wodaMl} ml, wyliczone sztywno: 35 ml/kg masy ciała) + 500 ml na każdy trening.`;
+
         return new Response(JSON.stringify({ ok: true, mode: "sylwetka", data: parsed }), { headers: { ...h, "Content-Type": "application/json" } });
       }
 
