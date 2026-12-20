@@ -76,7 +76,7 @@ var worker_default = {
     if (req.method !== "POST") return new Response("OK", { headers: h });
     try {
       const body = await req.json();
-      const { imageBase64, mimeType, mode, profil, pytanie, historia, kod, deviceId } = body;
+            const { imageBase64, mimeType, images, mode, profil, pytanie, historia, kod, deviceId } = body;
       if (mode === "ping" && env.KODY_KV) {
         const dev = String(deviceId || "").trim();
         if (!dev) return new Response(JSON.stringify({ ok: true }), { headers: { ...h, "Content-Type": "application/json" } });
@@ -165,22 +165,51 @@ var worker_default = {
         return new Response(JSON.stringify({ ok: true, mode: "czat", reply: odp.trim() }), { headers: { ...h, "Content-Type": "application/json" } });
       }
 
-      const prompt = mode === "sylwetka" ? `Jesteś doświadczonym polskim trenerem przygotowania motorycznego w aplikacji FORMIX. Twoim zadaniem jest wstępna ocena postawy i proporcji na podstawie zdjęcia. ${daneAnkiety}\nETAP 1 — KONTROLA JAKOŚCI ZDJĘCIA (OBOWIĄZKOWA): Odrzuć zdjęcie, jeśli widać wyłącznie twarz, osoba siedzi/leży, zdjęcie jest rozmazane lub luźne ubranie zasłania sylwetkę. W przypadku odrzucenia zwróć JSON: {"odrzucone":true,"powod":"Krótki powód + wskazówka jak zrobić zdjęcie."}\nETAP 2 — OBSERWACJE WIZUALNE: Zwróć JSON: {"odrzucone":false,"obserwacjaGlowna":"1 neutralne zdanie o postawie","mocneStrony":["obserwacja 1","obserwacja 2","obserwacja 3"],"priorytetyRuchowe":["priorytet 1","priorytet 2","priorytet 3"],"krokiWPlanie":["zalecenie pod cel: ${celPl}","wskazówka techniczna"]}` : `Jesteś polskim dietetykiem sportowym w aplikacji FORMIX. ${daneAnkiety}\nETAP 1 — KONTROLA JAKOŚCI ZDJĘCIA: Jeśli nie widać posiłku, zwróć JSON: {"odrzucone":true,"powod":"Zrób wyraźne zdjęcie talerza z góry w dobrym świetle."}\nETAP 2 — SZACOWANIE WIZUALNE POSIŁKU: Zwróć JSON: {"odrzucone":false,"nazwaPosilku":"Nazwa dania","kcal":500,"bialko":40,"tluszcze":15,"wegle":45,"skladniki":["składnik 1","składnik 2"],"komentarz":"1-2 zdania uwagi pod cel: ${celPl}."}`;
+            if (mode === "sylwetka") {
+        const listaZdjec = Array.isArray(images) && images.length > 0
+          ? images
+          : (imageBase64 ? [{ mimeType: mimeType || "image/jpeg", data: imageBase64 }] : []);
 
-      const r = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: imageBase64 } }] }],
-          generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
-        })
-      });
-      const d = await r.json();
-      if (d.error) return new Response(JSON.stringify({ ok: false, error: "Błąd usługi AI: " + d.error.message }), { headers: { ...h, "Content-Type": "application/json" } });
-      const txt = d?.candidates?.[0]?.content?.parts?.[0]?.text;
-      const parsed = JSON.parse(txt);
-      if (parsed.odrzucone) return new Response(JSON.stringify({ ok: false, rejected: true, error: parsed.powod }), { headers: { ...h, "Content-Type": "application/json" } });
-      return new Response(JSON.stringify({ ok: true, mode, data: parsed }), { headers: { ...h, "Content-Type": "application/json" } });
+        if (listaZdjec.length < 3) {
+          return new Response(JSON.stringify({ ok: false, rejected: true, error: "Dodaj wszystkie 3 zdjęcia całej postury: Przód, Bok oraz Tył." }), { headers: { ...h, "Content-Type": "application/json" } });
+        }
+
+        const promptPostura = `Jesteś polskim trenerem przygotowania motorycznego i dietetykiem FORMIX. Analizujesz 3 zdjęcia całej sylwetki użytkownika (kolejno: 1. PRZÓD, 2. BOK, 3. TYŁ) po okresie treningowym.
+Kontekst użytkownika: ${daneAnkiety}
+
+ZASADY:
+1. Jeśli na którymś ze zdjęć nie widać wyraźnie całej stojącej sylwetki (np. sama twarz na pierwszym planie, ujęcie na siedząco lub ciemność), zwróć:
+{"odrzucone":true,"powod":"Jedno ze zdjęć (np. selfie samej twarzy) nie pokazuje całej stojącej postury. Zrób 3 wyraźne zdjęcia od stóp do głów: Przód, Bok i Tył."}
+2. Jeśli wszystkie 3 ujęcia są poprawne, oceń postawę i proporcje (bez diagnoz medycznych i bez obietnic efektów) oraz wskaż konkretne poprawki w ćwiczeniach i makroskładnikach (B/T/W). Zwróć WYŁĄCZNIE czysty JSON:
+{
+  "odrzucone": false,
+  "ocenaPostury": "2-3 zdania podsumowujące postawę z przodu, boku i tyłu",
+  "poprawkiCwiczenia": ["konkretna zmiana w planie 1", "konkretna zmiana w planie 2"],
+  "korektaMakro": "Konkretna wskazówka co zmienić w kaloriach, białku, węglowodanach i tłuszczach na kolejne 28 dni"
+}`;
+
+        const parts = [{ text: promptPostura }];
+        listaZdjec.slice(0, 3).forEach((img) => {
+          parts.push({
+            inline_data: {
+              mime_type: img.mimeType || "image/jpeg",
+              data: img.data
+            }
+          });
+        });
+
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.25, responseMimeType: "application/json" } })
+        });
+        const d = await r.json();
+        if (d.error) return new Response(JSON.stringify({ ok: false, error: "Błąd usługi AI: " + d.error.message }), { headers: { ...h, "Content-Type": "application/json" } });
+        const parsed = JSON.parse(d?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+        if (parsed.odrzucone) return new Response(JSON.stringify({ ok: false, rejected: true, error: parsed.powod }), { headers: { ...h, "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ ok: true, mode: "sylwetka", data: parsed }), { headers: { ...h, "Content-Type": "application/json" } });
+      }
+
     } catch (e) {
       return new Response(JSON.stringify({ ok: false, error: "Nie udało się przetworzyć zapytania. Spróbuj ponownie." }), { headers: { ...h, "Content-Type": "application/json" } });
     }
