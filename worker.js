@@ -180,25 +180,27 @@ var worker_default = {
         const waga = Number(profil?.waga) || 75;
         const kcalBazowe = Number(profil?.kcal) || 2400;
 
-        const promptPostura = `Jesteś profesjonalnym trenerem przygotowania motorycznego FORMIX. Analizujesz 3 zdjęcia całej sylwetki użytkownika (kolejno: 1. PRZÓD, 2. BOK, 3. TYŁ).
+                const promptPostura = `Jesteś profesjonalnym trenerem przygotowania motorycznego FORMIX. Analizujesz 3 zdjęcia całej sylwetki użytkownika (kolejno: 1. PRZÓD, 2. BOK, 3. TYŁ).
 Dane z ankiety: ${daneAnkiety}
 
 ZASADY:
 1. Jeśli na którymś ze zdjęć nie widać wyraźnie całej stojącej sylwetki od stóp do głów (np. sama twarz, ujęcie na siedząco lub ciemność), zwróć:
 {"odrzucone":true,"powod":"Jedno ze zdjęć nie pokazuje całej stojącej postury. Dodaj 3 wyraźne zdjęcia od stóp do głów: Przód, Bok i Tył."}
 2. Rozpoznaj płeć (kobieta lub mężczyzna — na podstawie ankiety i sylwetki) oraz wybierz JEDEN najbardziej adekwatny kierunek na kolejne 28 dni: "redukcja", "rekompozycja" lub "masa".
-3. Dobierz dokładnie 2 konkretne ćwiczenia korekcyjne dopasowane do płci i postawy. Zwróć WYŁĄCZNIE czysty JSON:
+3. Bądź w 100% obiektywny w ocenie postawy: jeśli sylwetka jest prosta, symetryczna i dobrze zbudowana, NIE wymyślaj na siłę wad kręgosłupa ani przodopochylenia miednicy — pochwal dobrą postawę i dobierz 2 ćwiczenia hipertroficzne/siłowe rozwijające priorytetowe partie (dla mężczyzny: góra klatki, szerokość pleców, boczny akton barków; dla kobiety: pośladki, tył uda, talia). Ćwiczenia korekcyjne dobieraj wyłącznie wtedy, gdy na zdjęciach widać wyraźną asymetrię lub garbienie.
+4. Zwróć WYŁĄCZNIE czysty JSON:
 {
   "odrzucone": false,
   "rozpoznanaPlec": "kobieta lub mężczyzna",
   "kierunek": "redukcja | rekompozycja | masa",
-  "ocenaPostury": "Konkretna, merytoryczna ocena postury z przodu, boku i tyłu w 2-3 zdaniach",
-  "poprawkiCwiczenia": ["Konkretne zalecenie 1", "Konkretne zalecenie 2"],
+  "ocenaPostury": "Obiektywna ocena postawy i proporcji z przodu, boku i tyłu w 2-3 zdaniach",
+  "poprawkiCwiczenia": ["Konkretne zalecenie treningowe 1", "Konkretne zalecenie treningowe 2"],
   "noweCwiczenia": [
-    { "nazwa": "Nazwa pierwszego ćwiczenia korekcyjnego", "serie": 3, "powt": "10-12" },
-    { "nazwa": "Nazwa drugiego ćwiczenia korekcyjnego", "serie": 3, "powt": "12-15" }
+    { "nazwa": "Nazwa pierwszego ćwiczenia (rozwojowego lub korekcyjnego)", "serie": 3, "powt": "8-12" },
+    { "nazwa": "Nazwa drugiego ćwiczenia", "serie": 3, "powt": "10-15" }
   ]
 }`;
+
 
         const parts = [{ text: promptPostura }];
         listaZdjec.slice(0, 3).forEach((img) => {
