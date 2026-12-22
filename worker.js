@@ -115,7 +115,29 @@ var worker_default = {
         await env.KODY_KV.put("ANALYTICS_SUMMARY", JSON.stringify(sum));
         return new Response(JSON.stringify({ ok: true }), { headers: { ...h, "Content-Type": "application/json" } });
       }
+            if (mode === "save_backup" && env.KODY_KV) {
+        const cid = String(body.clientId || "").trim().toUpperCase();
+        if (!cid.startsWith("FORMIX-") || !body.payload) {
+          return new Response(JSON.stringify({ ok: false }), { headers: { ...h, "Content-Type": "application/json" } });
+        }
+        await env.KODY_KV.put("BACKUP_" + cid, JSON.stringify(body.payload), { expirationTtl: 180 * 24 * 60 * 60 });
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...h, "Content-Type": "application/json" } });
+      }
+
+      if (mode === "load_backup" && env.KODY_KV) {
+        const cid = String(body.clientId || "").trim().toUpperCase();
+        if (!cid.startsWith("FORMIX-")) {
+          return new Response(JSON.stringify({ ok: false, error: "Wpisz poprawny Numer Klienta (np. FORMIX-123456)." }), { headers: { ...h, "Content-Type": "application/json" } });
+        }
+        const saved = await env.KODY_KV.get("BACKUP_" + cid, { type: "json" });
+        if (!saved) {
+          return new Response(JSON.stringify({ ok: false, error: "Nie znaleziono kopii w chmurze dla tego Numeru Klienta." }), { headers: { ...h, "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: true, payload: saved }), { headers: { ...h, "Content-Type": "application/json" } });
+      }
+
       if (mode === "verify_code") {
+
         const czystyKod = String(kod || "").trim().toUpperCase();
         const dev = String(deviceId || "").trim();
         const m = czystyKod.match(/^FX-([A-Z0-9]{4})-([A-F0-9]{4})$/);
